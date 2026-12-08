@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='10' fill='%23f5f5f5' stroke='%23222' stroke-width='2'/%3E%3Cpath d='M2.5 12a9.5 9.5 0 0 1 19 0z' fill='%23e3350d'/%3E%3Cpath d='M2.5 12h19' stroke='%23222' stroke-width='2'/%3E%3Ccircle cx='12' cy='12' r='3.4' fill='%23f5f5f5' stroke='%23222' stroke-width='2'/%3E%3C/svg%3E">
 <title>PokeArena — Combates Pokémon en tiempo real</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -10,6 +11,7 @@
 <div id="app">
 
   <section id="screen-lobby" class="screen">
+    <div class="pokeball-deco" aria-hidden="true"></div>
     <div class="lobby-inner">
       <h1 class="logo">Poke<span>Arena</span></h1>
       <p class="tagline">Duelos Pokémon en tiempo real, directo en tu navegador</p>
@@ -34,7 +36,10 @@
 
   <section id="screen-select" class="screen hidden">
     <header class="select-header">
-      <h1 class="logo small">Poke<span>Arena</span></h1>
+      <div class="select-brand">
+        <h1 class="logo small clickable" id="logo-back" title="Volver al inicio">Poke<span>Arena</span></h1>
+        <button class="btn small" id="btn-back-select">← Volver</button>
+      </div>
       <div class="select-meta">
         <span class="room-chip" id="select-room">Sala: -----</span>
         <span class="conn-dot" id="conn-dot"></span>
@@ -60,7 +65,7 @@
         <div class="bar st"><div class="fill" id="st-fill-0"></div></div>
         <div class="buffs" id="buffs-0"></div>
       </div>
-      <div class="vs">VS</div>
+      <div class="vs"><span>VS</span></div>
       <div class="fighter-hud right" id="hud-1">
         <div class="fh-top"><span class="fh-types" id="hud-types-1"></span><span class="fh-name" id="hud-name-1"></span></div>
         <div class="bar hp"><div class="fill" id="hp-fill-1"></div><span class="bar-txt" id="hp-txt-1"></span></div>
@@ -72,7 +77,7 @@
       <canvas id="arena" width="1280" height="720"></canvas>
       <div id="overlay" class="hidden"></div>
       <button id="btn-sound" class="btn small icon" title="Sonido">🔊</button>
-      <button id="btn-forfeit" class="btn small icon" title="Salir">✖</button>
+      <button id="btn-forfeit" class="btn small icon" title="Abandonar y volver al inicio">← Abandonar</button>
     </div>
     <div id="moves-bar"></div>
     <div id="touch-controls">

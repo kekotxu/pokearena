@@ -1,6 +1,7 @@
 'use strict';
 
-const SPRITE_BASE = 'https://raw.githubusercontent.com/PMDCollab/SpriteCollab/master/sprite/';
+const SPRITE_LOCAL_BASE = 'assets/sprites/';
+const SPRITE_REMOTE_BASE = 'https://raw.githubusercontent.com/PMDCollab/SpriteCollab/master/sprite/';
 const SPRITE_DIR_ROW = 2;
 
 function loadImage(url) {
@@ -35,27 +36,34 @@ function parseAnimData(xmlText) {
   return anims;
 }
 
-async function loadSpriteSet(dex, animNames, onProgress) {
-  const variants = ['0001', '0000'];
-  let base = null;
-  let xmlAnims = null;
+async function resolveSpriteSource(dex) {
   let lastErr = null;
-  for (const v of variants) {
-    const candidate = SPRITE_BASE + dex + '/0000/' + v + '/';
+  try {
+    const xml = await fetchText(SPRITE_LOCAL_BASE + dex + '/AnimData.xml');
+    return {
+      base: SPRITE_LOCAL_BASE + dex + '/',
+      file: (n) => n + '.png',
+      anims: parseAnimData(xml)
+    };
+  } catch (e) { lastErr = e; }
+  for (const v of ['0001', '0000']) {
+    const base = SPRITE_REMOTE_BASE + dex + '/0000/' + v + '/';
     try {
-      xmlAnims = parseAnimData(await fetchText(candidate + 'AnimData.xml'));
-      base = candidate;
-      break;
+      const xml = await fetchText(base + 'AnimData.xml');
+      return { base, file: (n) => n + '-Anim.png', anims: parseAnimData(xml) };
     } catch (e) { lastErr = e; }
   }
-  if (!base) throw (lastErr || new Error('Sprites no encontrados para ' + dex));
+  throw (lastErr || new Error('Sprites no encontrados para ' + dex));
+}
 
+async function loadSpriteSet(dex, animNames, onProgress) {
+  const src = await resolveSpriteSource(dex);
   const wanted = animNames.slice();
-  if (wanted.includes('Shoot') && !xmlAnims['Shoot']) {
+  if (wanted.includes('Shoot') && !src.anims['Shoot']) {
     const i = wanted.indexOf('Shoot');
     if (i >= 0) wanted[i] = 'Attack';
   }
-  if (wanted.includes('Hurt') && !xmlAnims['Hurt']) {
+  if (wanted.includes('Hurt') && !src.anims['Hurt']) {
     const i = wanted.indexOf('Hurt');
     if (i >= 0) wanted[i] = 'Idle';
   }
@@ -63,11 +71,11 @@ async function loadSpriteSet(dex, animNames, onProgress) {
   const set = { anims: {}, idleFh: 48 };
   let done = 0;
   const jobs = wanted.map(async (name) => {
-    const meta = xmlAnims[name];
+    const meta = src.anims[name];
     if (!meta) return;
     let img;
     try {
-      img = await loadImage(base + name + '-Anim.png');
+      img = await loadImage(src.base + src.file(name));
     } catch (e) { return; }
     const n = Math.max(1, Math.round(img.width / meta.fw));
     const durations = meta.durations.length ? meta.durations : new Array(n).fill(6);

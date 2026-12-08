@@ -37,7 +37,7 @@ Charizard, Venusaur, Blastoise, Pikachu, Machamp, Gengar, Snorlax y Lucario — 
 
 - HTML5 Canvas + JavaScript puro (sin build, sin dependencias locales).
 - Multijugador P2P con [PeerJS](https://peerjs.com/) (WebRTC): el anfitrión es la simulación autoritativa y emite snapshots a 20 Hz; el invitado envía sus inputs e interpola.
-- Sprites y animaciones cargados en caliente desde [PMD SpriteCollab](https://github.com/PMDCollab/SpriteCollab) (PNGs por animación + `AnimData.xml` con frames, duraciones y frame de impacto).
+- Sprites y animaciones de [PMD SpriteCollab](https://github.com/PMDCollab/SpriteCollab) **incluidos en el repo** (`assets/sprites/`, PNGs por animación + `AnimData.xml` con frames, duraciones y frame de impacto). No se depende de servicios externos para los gráficos.
 
 ## Créditos y licencia
 

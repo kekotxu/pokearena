@@ -223,7 +223,7 @@ function buildRoster() {
   roster.innerHTML = '';
   for (const spec of ROSTER) {
     const card = document.createElement('div');
-    card.className = 'card';
+    card.className = 'card loading';
     card.id = 'card-' + spec.id;
     const cv = document.createElement('canvas');
     cv.width = 96;
@@ -252,7 +252,14 @@ function buildRoster() {
     if (!App.thumbSets[spec.id]) {
       loadSpriteSet(spec.dex, ['Idle']).then(set => {
         App.thumbSets[spec.id] = set;
-      }).catch(() => {});
+        const el = $('card-' + spec.id);
+        if (el) el.classList.remove('loading');
+      }).catch(() => {
+        const el = $('card-' + spec.id);
+        if (el) el.classList.remove('loading');
+      });
+    } else {
+      card.classList.remove('loading');
     }
   }
   if (!App.thumbLoopOn) {
@@ -980,6 +987,8 @@ function bindInputs() {
     });
   };
   $('btn-forfeit').onclick = exitToLobby;
+  $('btn-back-select').onclick = exitToLobby;
+  $('logo-back').onclick = () => { if (App.screen !== 'lobby') exitToLobby(); };
   $('btn-sound').onclick = () => {
     Sfx.on = !Sfx.on;
     $('btn-sound').textContent = Sfx.on ? '🔊' : '🔇';

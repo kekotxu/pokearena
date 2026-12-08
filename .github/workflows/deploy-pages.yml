@@ -23,7 +23,7 @@ jobs:
         run: |
           mkdir -p _site
           cp index.html style.css README.md _site/
-          cp -r js _site/
+          cp -r js assets _site/
 
       - name: Publish to gh-pages
         run: |
