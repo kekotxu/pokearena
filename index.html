@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PokeArena — Combates Pokémon en tiempo real</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+
+  <section id="screen-lobby" class="screen">
+    <div class="lobby-inner">
+      <h1 class="logo">Poke<span>Arena</span></h1>
+      <p class="tagline">Duelos Pokémon en tiempo real, directo en tu navegador</p>
+      <div class="lobby-actions">
+        <button id="btn-create" class="btn primary big">⚔️ Crear partida</button>
+        <div class="join-box">
+          <input id="join-code" maxlength="5" placeholder="CÓDIGO" autocomplete="off" spellcheck="false">
+          <button id="btn-join" class="btn big">Unirse</button>
+        </div>
+        <button id="btn-practice" class="btn ghost">🤖 Práctica vs CPU</button>
+      </div>
+      <div id="host-panel" class="hidden">
+        <p>Comparte este código con tu rival:</p>
+        <div class="code-display" id="room-code"></div>
+        <button class="btn ghost small" id="btn-copy-code">📋 Copiar código</button>
+        <div class="waiting"><span class="spinner"></span> Esperando al rival…</div>
+      </div>
+      <div id="lobby-status"></div>
+      <p class="credits">Sprites: <a href="https://github.com/PMDCollab/SpriteCollab" target="_blank" rel="noopener">PMD SpriteCollab</a> (CC BY-NC)</p>
+    </div>
+  </section>
+
+  <section id="screen-select" class="screen hidden">
+    <header class="select-header">
+      <h1 class="logo small">Poke<span>Arena</span></h1>
+      <div class="select-meta">
+        <span class="room-chip" id="select-room">Sala: -----</span>
+        <span class="conn-dot" id="conn-dot"></span>
+      </div>
+    </header>
+    <p class="select-title">Elige tu Pokémon</p>
+    <div id="roster" class="roster"></div>
+    <div class="select-bottom">
+      <div class="pick-info">
+        <div id="pick-you" class="pick-slot">Tú: —</div>
+        <div id="pick-rival" class="pick-slot">Rival: —</div>
+      </div>
+      <button id="btn-ready" class="btn primary big" disabled>Elige tu Pokémon</button>
+      <div id="select-status"></div>
+    </div>
+  </section>
+
+  <section id="screen-game" class="screen hidden">
+    <div id="hud">
+      <div class="fighter-hud" id="hud-0">
+        <div class="fh-top"><span class="fh-name" id="hud-name-0"></span><span class="fh-types" id="hud-types-0"></span></div>
+        <div class="bar hp"><div class="fill" id="hp-fill-0"></div><span class="bar-txt" id="hp-txt-0"></span></div>
+        <div class="bar st"><div class="fill" id="st-fill-0"></div></div>
+        <div class="buffs" id="buffs-0"></div>
+      </div>
+      <div class="vs">VS</div>
+      <div class="fighter-hud right" id="hud-1">
+        <div class="fh-top"><span class="fh-types" id="hud-types-1"></span><span class="fh-name" id="hud-name-1"></span></div>
+        <div class="bar hp"><div class="fill" id="hp-fill-1"></div><span class="bar-txt" id="hp-txt-1"></span></div>
+        <div class="bar st"><div class="fill" id="st-fill-1"></div></div>
+        <div class="buffs" id="buffs-1"></div>
+      </div>
+    </div>
+    <div id="arena-wrap">
+      <canvas id="arena" width="1280" height="720"></canvas>
+      <div id="overlay" class="hidden"></div>
+      <button id="btn-sound" class="btn small icon" title="Sonido">🔊</button>
+      <button id="btn-forfeit" class="btn small icon" title="Salir">✖</button>
+    </div>
+    <div id="moves-bar"></div>
+    <div id="touch-controls">
+      <div class="tc-group">
+        <button class="tc" id="tc-left">◀</button>
+        <button class="tc" id="tc-right">▶</button>
+      </div>
+      <button class="tc jump" id="tc-jump">⬆</button>
+    </div>
+    <p class="controls-hint">Mover: <b>A/D</b> o <b>←/→</b> · Saltar: <b>W</b>/<b>↑</b>/<b>Espacio</b> · Ataques: <b>1-4</b></p>
+  </section>
+
+</div>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="js/data.js"></script>
+<script src="js/sprites.js"></script>
+<script src="js/net.js"></script>
+<script src="js/battle.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
