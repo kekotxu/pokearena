@@ -26,7 +26,9 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set default branch to main
-        run: gh api -X PATCH "repos/${{ github.repository }}" -f default_branch=main || echo "aviso: no se pudo cambiar la rama por defecto"
+        run: |
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}" -f default_branch=main \
+            || echo "WARNING: could not change the default branch"
         env:
           GH_TOKEN: ${{ github.token }}
 
