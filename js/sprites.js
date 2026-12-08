@@ -102,7 +102,7 @@ async function loadSpriteSet(dex, animNames, onProgress) {
   return set;
 }
 
-function drawAnimFrame(ctx, set, name, t, x, y, scale, flip) {
+function drawAnimFrame(ctx, set, name, t, x, y, scale, row) {
   const anim = set.anims[name] || set.anims['Idle'];
   if (!anim) return;
   let time = t % anim.total;
@@ -114,12 +114,11 @@ function drawAnimFrame(ctx, set, name, t, x, y, scale, flip) {
     idx = i;
   }
   const sx = idx * anim.fw;
-  const sy = SPRITE_DIR_ROW * anim.fh;
+  const sy = (row === undefined ? SPRITE_DIR_ROW : row) * anim.fh;
   const w = anim.fw * scale;
   const h = anim.fh * scale;
   ctx.save();
   ctx.translate(Math.round(x), Math.round(y));
-  if (flip) ctx.scale(-1, 1);
   ctx.drawImage(anim.img, sx, sy, anim.fw, anim.fh, -w / 2, -h, w, h);
   ctx.restore();
 }

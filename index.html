@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='10' fill='%23f5f5f5' stroke='%23222' stroke-width='2'/%3E%3Cpath d='M2.5 12a9.5 9.5 0 0 1 19 0z' fill='%23e3350d'/%3E%3Cpath d='M2.5 12h19' stroke='%23222' stroke-width='2'/%3E%3Ccircle cx='12' cy='12' r='3.4' fill='%23f5f5f5' stroke='%23222' stroke-width='2'/%3E%3C/svg%3E">
 <title>PokeArena — Combates Pokémon en tiempo real</title>
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <div id="app">
@@ -81,21 +81,18 @@
     </div>
     <div id="moves-bar"></div>
     <div id="touch-controls">
-      <div class="tc-group">
-        <button class="tc" id="tc-left">◀</button>
-        <button class="tc" id="tc-right">▶</button>
-      </div>
-      <button class="tc jump" id="tc-jump">⬆</button>
+      <div id="joy"><div id="joy-knob"></div></div>
+      <button class="tc" id="tc-dash" title="Esquivar">💨</button>
     </div>
-    <p class="controls-hint">Mover: <b>A/D</b> o <b>←/→</b> · Saltar: <b>W</b>/<b>↑</b>/<b>Espacio</b> · Ataques: <b>1-4</b></p>
+    <p class="controls-hint">Mover: <b>WASD</b> o <b>flechas</b> · Esquivar: <b>Espacio</b> · Ataques: <b>1-4</b></p>
   </section>
 
 </div>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="js/data.js?v=4"></script>
-<script src="js/sprites.js?v=4"></script>
-<script src="js/net.js?v=4"></script>
-<script src="js/battle.js?v=4"></script>
-<script src="js/main.js?v=4"></script>
+<script src="js/data.js?v=5"></script>
+<script src="js/sprites.js?v=5"></script>
+<script src="js/net.js?v=5"></script>
+<script src="js/battle.js?v=5"></script>
+<script src="js/main.js?v=5"></script>
 </body>
 </html>

@@ -2,7 +2,7 @@
 
 const $ = (id) => document.getElementById(id);
 
-const GAME_VERSION = '1.4';
+const GAME_VERSION = '2.0';
 
 const App = {
   screen: 'lobby',
@@ -18,9 +18,10 @@ const App = {
   phase: 'idle',
   countdown: 0,
   lastCountShown: -1,
-  localHeld: { l: false, r: false },
+  localHeld: { up: false, down: false, left: false, right: false },
+  joy: { active: false, mx: 0, my: 0 },
   pendingActs: [],
-  guestHeld: { l: false, r: false },
+  guestHeld: { mx: 0, my: 0 },
   guestActs: [],
   netAcc: 0,
   sendAcc: 0,
@@ -55,6 +56,7 @@ const Sfx = {
     osc.stop(t + dur + 0.02);
   },
   hit(mult) { this.tone(mult >= 1.5 ? 320 : 220, 60, 0.14, 'square', 0.16); },
+  dash() { this.tone(240, 720, 0.12, 'sine', 0.08); },
   shoot() { this.tone(620, 980, 0.09, 'sawtooth', 0.07); },
   buff() { this.tone(420, 860, 0.22, 'sine', 0.12); },
   ko() { this.tone(220, 40, 0.7, 'sawtooth', 0.2); },
@@ -84,8 +86,9 @@ function resetApp() {
   App.phase = 'idle';
   App.pendingActs = [];
   App.guestActs = [];
-  App.guestHeld = { l: false, r: false };
-  App.localHeld = { l: false, r: false };
+  App.guestHeld = { mx: 0, my: 0 };
+  App.localHeld = { up: false, down: false, left: false, right: false };
+  App.joy = { active: false, mx: 0, my: 0 };
   App.floaters = [];
   App.hostAttempt = 0;
   $('host-panel').classList.add('hidden');
@@ -436,7 +439,7 @@ function handleData(msg) {
       renderSelectUI();
       hostMaybeStart();
     } else if (msg.t === 'in') {
-      App.guestHeld = { l: !!msg.l, r: !!msg.r };
+      App.guestHeld = { mx: +msg.mx || 0, my: +msg.my || 0 };
       if (Array.isArray(msg.a)) App.guestActs.push(...msg.a);
     } else if (msg.t === 'rematch') {
       if (App.screen === 'game' && App.phase === 'end') startCountdown();
@@ -683,47 +686,74 @@ function handleEvents(evs, fromNet) {
       Sfx.buff();
     } else if (ev.k === 'ko') {
       Sfx.ko();
+    } else if (ev.k === 'dash') {
+      Sfx.dash();
     } else if (ev.k === 'whoosh') {
       Sfx.shoot();
     }
   }
 }
 
+function localMoveVec() {
+  if (App.joy.active) return { mx: App.joy.mx, my: App.joy.my };
+  let mx = (App.localHeld.right ? 1 : 0) - (App.localHeld.left ? 1 : 0);
+  let my = (App.localHeld.down ? 1 : 0) - (App.localHeld.up ? 1 : 0);
+  const len = Math.hypot(mx, my);
+  if (len > 1) { mx /= len; my /= len; }
+  return { mx, my };
+}
+
 function botInput() {
   const me = App.battle.fighters[1];
   const foe = App.battle.fighters[0];
-  const inp = { l: false, r: false, acts: [] };
-  if (App.phase !== 'fight' || me.ko || me.stun > 0) return inp;
-  const dist = foe.x - me.x;
-  const adist = Math.abs(dist);
+  const inp = { mx: 0, my: 0, acts: [] };
+  if (App.phase !== 'fight' || me.ko || me.stun > 0 || App.battle.winner !== null) return inp;
   if (me.attack) return inp;
-  const danger = App.battle.projectiles.find(p =>
-    p.owner === 0 && Math.sign(p.vx) === Math.sign(me.x - p.x) &&
-    Math.abs(p.x - me.x) < 260 && p.y > me.y - me.h - 20);
-  if (danger && me.onGround && Math.random() < 0.6) {
-    inp.acts.push('j');
+  const dx = foe.x - me.x;
+  const dy = foe.y - me.y;
+  const dist = Math.hypot(dx, dy) || 1;
+  const nx = dx / dist;
+  const ny = dy / dist;
+  const danger = App.battle.projectiles.find(p => {
+    if (p.owner !== 0) return false;
+    const sp = Math.hypot(p.vx, p.vy) || 1;
+    const rx = me.x - p.x;
+    const ry = me.y - p.y;
+    const along = (rx * p.vx + ry * p.vy) / sp;
+    if (along < 0 || along > 420) return false;
+    const perp = Math.abs(rx * -p.vy + ry * p.vx) / sp;
+    return perp < 55;
+  });
+  if (danger && me.dashCd <= 0 && me.st >= 12 && Math.random() < 0.7) {
+    const sp = Math.hypot(danger.vx, danger.vy) || 1;
+    const side = ((me.x - danger.x) * (-danger.vy / sp) + (me.y - danger.y) * (danger.vx / sp)) >= 0 ? 1 : -1;
+    inp.mx = (-danger.vy / sp) * side;
+    inp.my = (danger.vx / sp) * side;
+    inp.acts.push('d');
     return inp;
   }
   const usable = me.spec.moves.map((m, i) => ({ m, i })).filter(o => me.cds[o.i] <= 0 && me.st >= o.m.cost);
   const melee = usable.filter(o => o.m.kind === 'melee');
   const proj = usable.filter(o => o.m.kind === 'proj' && o.m.dmg > 0);
   const buffs = usable.filter(o => o.m.kind === 'buff');
-  if (adist < 190 && melee.length && Math.random() < 0.5) {
-    const best = melee.sort((a, b) => b.m.dmg - a.m.dmg)[0];
-    inp.acts.push(best.i);
-  } else if (adist > 240 && proj.length && Math.random() < 0.25) {
+  if (dist < 175 && melee.length && Math.random() < 0.55) {
+    inp.acts.push(melee.sort((a, b) => b.m.dmg - a.m.dmg)[0].i);
+  } else if (dist > 270 && proj.length && Math.random() < 0.35) {
     inp.acts.push(proj[Math.floor(Math.random() * proj.length)].i);
-  } else if (buffs.length && Math.random() < 0.04) {
+  } else if (buffs.length && Math.random() < 0.03) {
     inp.acts.push(buffs[0].i);
-  } else {
-    let want = 0;
-    if (adist > 250) want = Math.sign(dist);
-    else if (adist < 110) want = -Math.sign(dist);
-    else if (Math.random() < 0.15) want = Math.random() < 0.5 ? -1 : 1;
-    if (want > 0) inp.r = true;
-    else if (want < 0) inp.l = true;
-    if (me.onGround && Math.random() < 0.02) inp.acts.push('j');
   }
+  const want = 220;
+  let mvx = 0;
+  let mvy = 0;
+  if (dist > want + 60) { mvx = nx; mvy = ny; }
+  else if (dist < want - 70) { mvx = -nx; mvy = -ny; }
+  const s = Math.sin(App.battle.time * 1.7) >= 0 ? 1 : -1;
+  mvx += -ny * s * 0.6;
+  mvy += nx * s * 0.6;
+  const l = Math.hypot(mvx, mvy) || 1;
+  inp.mx = mvx / l;
+  inp.my = mvy / l;
   return inp;
 }
 
@@ -747,11 +777,12 @@ function loopHost(ts) {
     if (App.countdown <= 0) setPhaseFight();
   } else if (App.phase === 'fight') {
     const inputs = [{}, {}];
-    inputs[App.mySide] = { l: App.localHeld.l, r: App.localHeld.r, acts: App.pendingActs };
+    const mv = localMoveVec();
+    inputs[App.mySide] = { mx: mv.mx, my: mv.my, acts: App.pendingActs };
     const other = 1 - App.mySide;
     inputs[other] = App.mode === 'practice'
       ? botInput()
-      : { l: App.guestHeld.l, r: App.guestHeld.r, acts: App.guestActs };
+      : { mx: App.guestHeld.mx, my: App.guestHeld.my, acts: App.guestActs };
     App.guestActs = [];
     App.pendingActs = [];
     const evs = App.battle.step(dt, inputs);
@@ -783,7 +814,8 @@ function loopGuest(ts) {
   if (App.sendAcc >= 0.033) {
     App.sendAcc = 0;
     if (App.phase === 'fight') {
-      send({ t: 'in', l: App.localHeld.l, r: App.localHeld.r, a: App.pendingActs });
+      const mv = localMoveVec();
+      send({ t: 'in', mx: mv.mx, my: mv.my, a: App.pendingActs });
     }
     App.pendingActs = [];
   }
@@ -792,91 +824,120 @@ function loopGuest(ts) {
   requestAnimationFrame(loopGuest);
 }
 
-const clouds = [
-  { x: 160, y: 110, s: 1.2 }, { x: 520, y: 70, s: 0.8 }, { x: 880, y: 130, s: 1 },
-  { x: 1150, y: 60, s: 1.4 }, { x: 340, y: 180, s: 0.7 }
-];
-
 let bgCache = null;
 
-function drawBackground(ctx) {
-  if (!bgCache) {
-    const g = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
-    g.addColorStop(0, '#2b3a5c');
-    g.addColorStop(0.7, '#3d5a86');
-    g.addColorStop(1, '#6a89b5');
-    bgCache = g;
+function buildBackground() {
+  const cv = document.createElement('canvas');
+  cv.width = ARENA_W;
+  cv.height = ARENA_H;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#1a2416';
+  c.fillRect(0, 0, ARENA_W, ARENA_H);
+  let seed = 42;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (let i = 0; i < 300; i++) {
+    const x = rnd() * ARENA_W;
+    const y = rnd() * ARENA_H;
+    const r = 8 + rnd() * 30;
+    c.fillStyle = rnd() < 0.5 ? 'rgba(58,88,46,.45)' : 'rgba(34,54,30,.5)';
+    c.beginPath();
+    c.ellipse(x, y, r, r * 0.6, rnd() * Math.PI, 0, Math.PI * 2);
+    c.fill();
   }
-  ctx.fillStyle = bgCache;
-  ctx.fillRect(0, 0, ARENA_W, GROUND_Y);
-  ctx.fillStyle = 'rgba(255, 240, 180, .9)';
-  ctx.beginPath();
-  ctx.arc(1080, 120, 46, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,.5)';
-  for (const c of clouds) {
-    const y = c.y + Math.sin(c.x * 0.01) * 6;
-    ctx.beginPath();
-    ctx.ellipse(c.x, y, 60 * c.s, 18 * c.s, 0, 0, Math.PI * 2);
-    ctx.ellipse(c.x + 40 * c.s, y + 6, 40 * c.s, 14 * c.s, 0, 0, Math.PI * 2);
-    ctx.fill();
+  const bushes = [[100, 150], [1180, 150], [100, 645], [1180, 645], [640, 55], [640, 720], [30, 400], [1250, 400]];
+  for (const [bx, by] of bushes) {
+    for (let i = 0; i < 4; i++) {
+      c.fillStyle = i % 2 ? '#2f4a2a' : '#3a5c33';
+      c.beginPath();
+      c.arc(bx + (i - 1.5) * 17, by + (i % 2) * 9, 21, 0, Math.PI * 2);
+      c.fill();
+    }
   }
-  ctx.fillStyle = '#26314a';
-  ctx.beginPath();
-  ctx.moveTo(-50, GROUND_Y);
-  ctx.lineTo(220, GROUND_Y - 210);
-  ctx.lineTo(470, GROUND_Y);
-  ctx.closePath();
-  ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(700, GROUND_Y);
-  ctx.lineTo(1000, GROUND_Y - 260);
-  ctx.lineTo(1330, GROUND_Y);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#5b5040';
-  ctx.fillRect(0, GROUND_Y, ARENA_W, ARENA_H - GROUND_Y);
-  ctx.fillStyle = '#6d6250';
-  ctx.fillRect(0, GROUND_Y, ARENA_W, 14);
-  ctx.strokeStyle = 'rgba(255,255,255,.12)';
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(ARENA_W / 2, GROUND_Y + 20);
-  ctx.lineTo(ARENA_W / 2, ARENA_H - 10);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,.10)';
-  ctx.beginPath();
-  ctx.arc(ARENA_W / 2, GROUND_Y + 30, 150, Math.PI, 0);
-  ctx.stroke();
+  c.strokeStyle = '#3a2f22';
+  c.lineWidth = 26;
+  c.strokeRect(FIELD.x1 - 13, FIELD.y1 - 13, FIELD.x2 - FIELD.x1 + 26, FIELD.y2 - FIELD.y1 + 26);
+  c.strokeStyle = '#20180f';
+  c.lineWidth = 4;
+  c.strokeRect(FIELD.x1 - 13, FIELD.y1 - 13, FIELD.x2 - FIELD.x1 + 26, FIELD.y2 - FIELD.y1 + 26);
+  c.fillStyle = '#4a7040';
+  c.fillRect(FIELD.x1, FIELD.y1, FIELD.x2 - FIELD.x1, FIELD.y2 - FIELD.y1);
+  for (let x = FIELD.x1, i = 0; x < FIELD.x2; x += 46, i++) {
+    c.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,.03)' : 'rgba(0,0,0,.035)';
+    c.fillRect(x, FIELD.y1, 46, FIELD.y2 - FIELD.y1);
+  }
+  c.strokeStyle = 'rgba(255,255,255,.14)';
+  c.lineWidth = 4;
+  c.beginPath();
+  c.arc(ARENA_W / 2, ARENA_H / 2, 150, 0, Math.PI * 2);
+  c.stroke();
+  c.beginPath();
+  c.moveTo(ARENA_W / 2, FIELD.y1);
+  c.lineTo(ARENA_W / 2, FIELD.y2);
+  c.stroke();
+  c.strokeStyle = 'rgba(255,255,255,.10)';
+  c.beginPath(); c.arc(300, 392, 46, 0, Math.PI * 2); c.stroke();
+  c.beginPath(); c.arc(980, 392, 46, 0, Math.PI * 2); c.stroke();
+  for (const o of OBSTACLES) {
+    c.fillStyle = 'rgba(0,0,0,.3)';
+    c.beginPath();
+    c.ellipse(o.x + 5, o.y + 7, o.r, o.r * 0.85, 0, 0, Math.PI * 2);
+    c.fill();
+    const g = c.createRadialGradient(o.x - o.r * 0.35, o.y - o.r * 0.4, o.r * 0.2, o.x, o.y, o.r);
+    g.addColorStop(0, '#8d949e');
+    g.addColorStop(1, '#4a4f57');
+    c.fillStyle = g;
+    c.beginPath();
+    c.arc(o.x, o.y, o.r, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = 'rgba(0,0,0,.35)';
+    c.lineWidth = 3;
+    c.stroke();
+  }
+  return cv;
 }
 
-function drawFighter(ctx, f, dt, interpolate) {
-  let dx = f.x;
+function drawBackground(ctx) {
+  if (!bgCache) bgCache = buildBackground();
+  ctx.drawImage(bgCache, 0, 0);
+}
+
+function drawFighter(ctx, f, interpolate) {
+  let fx = f.x;
+  let fy = f.y;
   if (interpolate && f.prevX !== undefined) {
     const k = Math.min(1, (App.battle.interpT || 0) / 0.05);
-    dx = f.prevX + ((f.x + f.vx * 0.05) - f.prevX) * k;
+    fx = f.prevX + ((f.x + f.vx * 0.05) - f.prevX) * k;
+    fy = f.prevY + ((f.y + f.vy * 0.05) - f.prevY) * k;
   }
-  const shR = f.w * 0.7;
-  const airK = Math.max(0.25, 1 - (GROUND_Y - f.y) / 240);
-  ctx.fillStyle = 'rgba(0,0,0,' + (0.3 * airK) + ')';
+  ctx.fillStyle = 'rgba(0,0,0,.3)';
   ctx.beginPath();
-  ctx.ellipse(dx, GROUND_Y + 6, shR * airK, 8 * airK, 0, 0, Math.PI * 2);
+  ctx.ellipse(fx, fy + 4, f.r * 0.9, f.r * 0.45, 0, 0, Math.PI * 2);
   ctx.fill();
-  if (f.hasBuff && f.hasBuff('invuln') && Math.floor(performance.now() / 90) % 2 === 0) return;
-  if (f.hitFlash > 0) ctx.filter = 'brightness(2.2) saturate(0.5)';
-  drawAnimFrame(ctx, f.sprites, f.animName, f.animT, dx, f.y, f.scale, f.facing < 0);
-  ctx.filter = 'none';
+  const blink = (App.battle.time < f.invulnUntil || (f.hasBuff && f.hasBuff('invuln'))) &&
+    App.battle.time > 0 && Math.floor(performance.now() / 85) % 2 === 0;
+  if (!blink) {
+    if (f.hitFlash > 0) ctx.filter = 'brightness(2.2) saturate(0.5)';
+    drawAnimFrame(ctx, f.sprites, f.animName, f.animT, fx, fy, f.scale, f.dirRow);
+    ctx.filter = 'none';
+  }
   if (f.hitFlash > 0) {
     ctx.fillStyle = 'rgba(255,80,80,' + (f.hitFlash * 2.2) + ')';
     ctx.beginPath();
-    ctx.ellipse(dx, f.y - f.h * 0.55, f.w * 0.6, f.h * 0.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(fx, fy - f.h * 0.5, f.r * 1.1, f.r * 1.1, 0, 0, Math.PI * 2);
     ctx.fill();
   }
+  const labelY = Math.max(16, fy - f.h - 24);
   ctx.font = 'bold 13px Segoe UI, sans-serif';
   ctx.textAlign = 'center';
   ctx.fillStyle = f.side === App.mySide ? '#ffd23d' : '#ff8a8a';
   const label = f.side === App.mySide ? 'TÚ' : (App.mode === 'practice' ? 'CPU' : 'RIVAL');
-  ctx.fillText(label, dx, f.y - f.h - 10);
+  ctx.fillText(label, fx, labelY);
+  const bw = 64;
+  const pct = Math.max(0, f.hp / f.hpMax);
+  ctx.fillStyle = 'rgba(0,0,0,.55)';
+  ctx.fillRect(fx - bw / 2, labelY + 4, bw, 6);
+  ctx.fillStyle = pct > 0.55 ? '#5fd06a' : pct > 0.25 ? '#f5c518' : '#e3350d';
+  ctx.fillRect(fx - bw / 2, labelY + 4, bw * pct, 6);
 }
 
 function renderBattle(dt, interpolate) {
@@ -884,17 +945,18 @@ function renderBattle(dt, interpolate) {
   ctx.clearRect(0, 0, ARENA_W, ARENA_H);
   drawBackground(ctx);
   if (!App.battle) return;
-  for (const f of App.battle.fighters) drawFighter(ctx, f, dt, interpolate);
+  for (const f of App.battle.fighters) drawFighter(ctx, f, interpolate);
   for (const p of App.battle.projectiles) {
     let px = p.x;
-    if (interpolate && p.vx) px = p.x + p.vx * 0.03;
-    const grad = ctx.createRadialGradient(px, p.y, 2, px, p.y, p.r * 1.6);
+    let py = p.y;
+    if (interpolate) { px += (p.vx || 0) * 0.03; py += (p.vy || 0) * 0.03; }
+    const grad = ctx.createRadialGradient(px, py, 2, px, py, p.r * 1.6);
     grad.addColorStop(0, '#ffffff');
     grad.addColorStop(0.4, p.color);
     grad.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.arc(px, p.y, p.r * 1.6, 0, Math.PI * 2);
+    ctx.arc(px, py, p.r * 1.6, 0, Math.PI * 2);
     ctx.fill();
   }
   for (const fl of App.floaters) {
@@ -945,10 +1007,12 @@ function bindInputs() {
   window.addEventListener('keydown', (e) => {
     if (App.screen !== 'game') return;
     const k = e.code;
-    if (k === 'KeyA' || k === 'ArrowLeft') { App.localHeld.l = true; e.preventDefault(); }
-    else if (k === 'KeyD' || k === 'ArrowRight') { App.localHeld.r = true; e.preventDefault(); }
-    else if (k === 'KeyW' || k === 'ArrowUp' || k === 'Space') {
-      if (!e.repeat) App.pendingActs.push('j');
+    if (k === 'KeyA' || k === 'ArrowLeft') { App.localHeld.left = true; e.preventDefault(); }
+    else if (k === 'KeyD' || k === 'ArrowRight') { App.localHeld.right = true; e.preventDefault(); }
+    else if (k === 'KeyW' || k === 'ArrowUp') { App.localHeld.up = true; e.preventDefault(); }
+    else if (k === 'KeyS' || k === 'ArrowDown') { App.localHeld.down = true; e.preventDefault(); }
+    else if (k === 'Space') {
+      if (!e.repeat && App.phase === 'fight') App.pendingActs.push('d');
       e.preventDefault();
     } else if (k === 'Digit1' || k === 'Numpad1') queueAct(0);
     else if (k === 'Digit2' || k === 'Numpad2') queueAct(1);
@@ -957,23 +1021,51 @@ function bindInputs() {
   });
   window.addEventListener('keyup', (e) => {
     const k = e.code;
-    if (k === 'KeyA' || k === 'ArrowLeft') App.localHeld.l = false;
-    else if (k === 'KeyD' || k === 'ArrowRight') App.localHeld.r = false;
+    if (k === 'KeyA' || k === 'ArrowLeft') App.localHeld.left = false;
+    else if (k === 'KeyD' || k === 'ArrowRight') App.localHeld.right = false;
+    else if (k === 'KeyW' || k === 'ArrowUp') App.localHeld.up = false;
+    else if (k === 'KeyS' || k === 'ArrowDown') App.localHeld.down = false;
   });
 
-  const hold = (el, prop) => {
-    const down = (e) => { e.preventDefault(); App.localHeld[prop] = true; };
-    const up = (e) => { e.preventDefault(); App.localHeld[prop] = false; };
-    el.addEventListener('pointerdown', down);
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointerleave', up);
-    el.addEventListener('pointercancel', up);
+  const joy = $('joy');
+  const knob = $('joy-knob');
+  let joyId = null;
+  const joySet = (e) => {
+    const rect = joy.getBoundingClientRect();
+    const max = rect.width / 2 - 18;
+    let dx = e.clientX - (rect.left + rect.width / 2);
+    let dy = e.clientY - (rect.top + rect.height / 2);
+    const len = Math.hypot(dx, dy);
+    if (len > max) { dx = (dx / len) * max; dy = (dy / len) * max; }
+    knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+    App.joy.mx = dx / max;
+    App.joy.my = dy / max;
   };
-  hold($('tc-left'), 'l');
-  hold($('tc-right'), 'r');
-  $('tc-jump').addEventListener('pointerdown', (e) => {
+  joy.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    if (App.phase === 'fight') App.pendingActs.push('j');
+    joyId = e.pointerId;
+    try { joy.setPointerCapture(e.pointerId); } catch (err) {}
+    App.joy.active = true;
+    joySet(e);
+  });
+  joy.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== joyId) return;
+    joySet(e);
+  });
+  const joyEnd = (e) => {
+    if (e.pointerId !== joyId) return;
+    joyId = null;
+    App.joy.active = false;
+    App.joy.mx = 0;
+    App.joy.my = 0;
+    knob.style.transform = 'translate(0,0)';
+  };
+  joy.addEventListener('pointerup', joyEnd);
+  joy.addEventListener('pointercancel', joyEnd);
+
+  $('tc-dash').addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (App.phase === 'fight') App.pendingActs.push('d');
   });
 
   $('btn-create').onclick = () => { Sfx.ensure(); createGame(); };

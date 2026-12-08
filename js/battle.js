@@ -2,12 +2,49 @@
 
 const ARENA_W = 1280;
 const ARENA_H = 720;
-const GROUND_Y = 620;
-const WALL_L = 80;
-const WALL_R = 1200;
-const GRAVITY = 1750;
+const FIELD = { x1: 50, y1: 95, x2: 1230, y2: 690 };
+const OBSTACLES = [
+  { x: 640, y: 392, r: 52 },
+  { x: 330, y: 230, r: 44 },
+  { x: 950, y: 230, r: 44 },
+  { x: 330, y: 555, r: 44 },
+  { x: 950, y: 555, r: 44 }
+];
+const DASH_SPEED = 950;
+const DASH_TIME = 0.22;
+const DASH_INVULN = 0.2;
+const DASH_CD = 2.0;
+const DASH_COST = 10;
 
-const BUFF_ICONS = { shield: '🛡️', speed: '⚡', rage: '💪', regen: '🌿', invuln: '✨', sleep: '💤' };
+const BUFF_ICONS = { shield: '\ud83d\udee1\ufe0f', speed: '\u26a1', rage: '\ud83d\udcaa', regen: '\ud83c\udf3f', invuln: '\u2728', sleep: '\ud83d\udca4' };
+
+const DIR_VECTORS = [
+  [0, 1], [0.7071, 0.7071], [1, 0], [0.7071, -0.7071],
+  [0, -1], [-0.7071, -0.7071], [-1, 0], [-0.7071, 0.7071]
+];
+const SECTOR_TO_ROW = { 0: 2, 1: 1, 2: 0, 3: 7, 4: 6, '-4': 6, '-3': 5, '-2': 4, '-1': 3 };
+
+function dirRowFromVector(dx, dy) {
+  if (dx === 0 && dy === 0) return 0;
+  const sector = Math.round(Math.atan2(dy, dx) / (Math.PI / 4));
+  const row = SECTOR_TO_ROW[sector];
+  return row === undefined ? 0 : row;
+}
+
+function pushOutOfObstacles(ent) {
+  for (const o of OBSTACLES) {
+    const dx = ent.x - o.x;
+    const dy = ent.y - o.y;
+    const d = Math.hypot(dx, dy);
+    const min = o.r + ent.r;
+    if (d < min && d > 0.001) {
+      ent.x = o.x + (dx / d) * min;
+      ent.y = o.y + (dy / d) * min;
+    } else if (d <= 0.001) {
+      ent.y = o.y + min;
+    }
+  }
+}
 
 class Fighter {
   constructor(spec, side, sprites) {
@@ -17,18 +54,21 @@ class Fighter {
     this.scale = spec.targetH / (sprites ? sprites.idleFh : 48);
     this.h = spec.targetH;
     this.w = Math.round(spec.targetH * 0.45);
-    this.x = side === 0 ? 380 : 900;
-    this.y = GROUND_Y;
+    this.r = Math.max(16, spec.targetH * 0.24);
+    this.x = side === 0 ? 300 : 980;
+    this.y = 392;
     this.vx = 0;
     this.vy = 0;
-    this.onGround = true;
-    this.facing = side === 0 ? 1 : -1;
+    this.dirRow = side === 0 ? 2 : 6;
     this.hpMax = spec.hp;
     this.hp = spec.hp;
     this.stMax = 100;
     this.st = 100;
     this.regen = 13;
     this.cds = [0, 0, 0, 0];
+    this.dashCd = 0;
+    this.dashUntil = -1;
+    this.invulnUntil = -1;
     this.animName = 'Idle';
     this.animT = 0;
     this.attack = null;
@@ -49,8 +89,12 @@ class Fighter {
     return this.buffs.find(b => b.k === k && b.until > 0) || null;
   }
 
+  isInvulnerable(battle) {
+    return this.hasBuff('invuln') || battle.time < this.invulnUntil;
+  }
+
   effSpeed() {
-    return this.spec.speed * (this.hasBuff('speed') ? 1.5 : 1);
+    return this.spec.speed * (this.hasBuff('speed') ? 1.35 : 1);
   }
 
   tryMove(mi, battle) {
@@ -71,36 +115,61 @@ class Fighter {
     this.animT = 0;
   }
 
-  jump() {
-    if (this.ko || this.stun > 0 || !this.onGround) return;
-    this.vy = -this.spec.jump;
-    this.onGround = false;
+  tryDash(input, battle) {
+    if (this.ko || this.stun > 0 || this.attack) return;
+    if (this.dashCd > 0 || this.st < DASH_COST) return;
+    this.st -= DASH_COST;
+    this.dashCd = DASH_CD;
+    this.dashUntil = battle.time + DASH_TIME;
+    this.invulnUntil = battle.time + DASH_INVULN;
+    let dx = input.mx || 0;
+    let dy = input.my || 0;
+    const len = Math.hypot(dx, dy);
+    if (len < 0.15) {
+      const v = DIR_VECTORS[this.dirRow];
+      dx = v[0]; dy = v[1];
+    } else {
+      dx /= len; dy /= len;
+    }
+    this.vx = dx * DASH_SPEED;
+    this.vy = dy * DASH_SPEED;
+    this.dirRow = dirRowFromVector(dx, dy);
+    battle.events.push({ k: 'dash', x: this.x, y: this.y, side: this.side });
+  }
+
+  aimAt(foe) {
+    const dx = foe.x - this.x;
+    const dy = foe.y - this.y;
+    const d = Math.hypot(dx, dy) || 1;
+    return { ax: dx / d, ay: dy / d, d };
   }
 
   fireAttack(battle, foe) {
     const mv = this.spec.moves[this.attack.mi];
-    const rage = this.hasBuff('rage') ? this.getBuff('rage').val : 1;
+    const aim = this.aimAt(foe);
+    this.dirRow = dirRowFromVector(aim.ax, aim.ay);
     if (mv.kind === 'melee') {
-      if (mv.lunge) this.vx += this.facing * mv.lunge;
-      const dx = (foe.x - this.x) * this.facing;
-      const vOK = Math.abs(foe.y - this.y) < this.h * 0.75;
-      const inFront = dx > -this.w * 0.5 && dx < mv.range + foe.w * 0.5;
-      if (vOK && (inFront || (mv.bothSides && Math.abs(dx) < mv.range + foe.w * 0.5))) {
+      if (mv.lunge) {
+        this.vx += aim.ax * mv.lunge;
+        this.vy += aim.ay * mv.lunge;
+      }
+      battle.events.push({ k: 'whoosh', x: this.x + aim.ax * mv.range * 0.6, y: this.y + aim.ay * mv.range * 0.6 });
+      if (!foe.ko && aim.d < mv.range + foe.r) {
         battle.damage(foe, this, mv);
       }
-      battle.events.push({ k: 'whoosh', x: this.x + this.facing * mv.range * 0.6, y: this.y - this.h * 0.5 });
     } else if (mv.kind === 'proj') {
       battle.projectiles.push({
         owner: this.side,
-        x: this.x + this.facing * (this.w * 0.6 + 10),
-        y: this.y - this.h * 0.55,
-        vx: this.facing * mv.projSpeed,
+        x: this.x + aim.ax * (this.r + 12),
+        y: this.y + aim.ay * (this.r + 12),
+        vx: aim.ax * mv.projSpeed,
+        vy: aim.ay * mv.projSpeed,
         r: mv.projR || 14,
         dmg: mv.dmg,
         type: mv.type,
         effects: mv.effects || [],
         kb: mv.kb || 160,
-        life: 2.4,
+        life: 2.2,
         color: TYPE_COLORS[mv.type] || '#fff'
       });
     } else if (mv.kind === 'buff') {
@@ -111,17 +180,18 @@ class Fighter {
         this.hp = Math.min(this.hpMax, this.hp + b.val);
         this.stun = Math.max(this.stun, b.t);
         this.buffs.push({ k: 'sleep', until: b.t, left: b.t, val: 0 });
-        battle.events.push({ k: 'heal', x: this.x, y: this.y - this.h - 20, amount: b.val, side: this.side });
+        battle.events.push({ k: 'heal', x: this.x, y: this.y - this.h * 0.6, amount: b.val, side: this.side });
       } else {
         this.buffs.push({ k: b.k, until: b.t, left: b.t, val: b.val });
       }
-      battle.events.push({ k: 'buff', x: this.x, y: this.y - this.h - 20, side: this.side, name: mv.name });
+      battle.events.push({ k: 'buff', x: this.x, y: this.y - this.h * 0.6, side: this.side, name: mv.name });
     }
   }
 
   update(dt, input, foe, battle) {
     this.animT += dt;
     for (let i = 0; i < 4; i++) this.cds[i] = Math.max(0, this.cds[i] - dt);
+    this.dashCd = Math.max(0, this.dashCd - dt);
     this.hitFlash = Math.max(0, this.hitFlash - dt);
 
     this.buffs = this.buffs.filter(b => {
@@ -133,10 +203,9 @@ class Fighter {
     if (this.ko) {
       this.koT += dt;
       this.animName = 'Faint';
-      this.vy += GRAVITY * dt;
-      this.y = Math.min(GROUND_Y, this.y + this.vy * dt);
-      this.vx *= 0.9;
-      this.x = Math.max(WALL_L, Math.min(WALL_R, this.x + this.vx * dt));
+      this.vx *= Math.pow(0.02, dt);
+      this.vy *= Math.pow(0.02, dt);
+      this.integrate(dt);
       return;
     }
 
@@ -150,18 +219,21 @@ class Fighter {
         if (d.left > 0) {
           const dmg = d.dps * tick;
           this.hp = Math.max(0, this.hp - dmg);
-          battle.events.push({ k: 'dot', x: this.x, y: this.y - this.h - 10, amount: Math.round(dmg), side: this.side, color: d.color });
+          battle.events.push({ k: 'dot', x: this.x, y: this.y - this.h * 0.6, amount: Math.round(dmg), side: this.side, color: d.color });
         }
       }
       this.dots = this.dots.filter(d => (d.left -= tick) > 0);
       if (this.hp <= 0 && !this.ko) battle.onKO(this);
     }
 
+    const dashing = battle.time < this.dashUntil;
+    if (dashing) this.animName = 'Walk';
+
     if (this.stun > 0) {
       this.stun -= dt;
-      this.animName = this.onGround ? 'Hurt' : 'Walk';
+      this.animName = 'Hurt';
       this.vx *= Math.pow(0.02, dt);
-      this.vy += GRAVITY * dt;
+      this.vy *= Math.pow(0.02, dt);
       this.integrate(dt);
       return;
     }
@@ -173,55 +245,58 @@ class Fighter {
         atk.fired = true;
         this.fireAttack(battle, foe);
       }
-      if (atk.t >= atk.lock) {
-        this.attack = null;
+      if (atk.t >= atk.lock) this.attack = null;
+      if (!dashing) {
+        this.vx *= Math.pow(0.05, dt);
+        this.vy *= Math.pow(0.05, dt);
       }
-      this.vx *= Math.pow(0.05, dt);
-    } else {
-      const dir = (input.r ? 1 : 0) - (input.l ? 1 : 0);
+    } else if (!dashing) {
       if (input.acts) {
         for (const a of input.acts) {
-          if (a === 'j') this.jump();
+          if (a === 'd') this.tryDash(input, battle);
           else this.tryMove(a, battle);
         }
       }
-      const speed = this.effSpeed();
-      this.vx = dir * speed;
-      if (dir !== 0 && this.onGround) {
-        this.facing = dir;
+      const dashingNow = battle.time < this.dashUntil;
+      if (!dashingNow) {
+        let mx = input.mx || 0;
+        let my = input.my || 0;
+        const len = Math.hypot(mx, my);
+        if (len > 1) { mx /= len; my /= len; }
+        const speed = this.effSpeed();
+        this.vx = mx * speed;
+        this.vy = my * speed;
+        if (len > 0.15) {
+          this.dirRow = dirRowFromVector(mx, my);
+          this.animName = 'Walk';
+        } else {
+          this.vx = 0; this.vy = 0;
+          this.animName = 'Idle';
+        }
       }
     }
 
-    if (this.attack) {
-      this.animName = this.attack.anim;
-    } else if (!this.onGround) {
-      this.animName = 'Walk';
-    } else if (Math.abs(this.vx) > 15) {
-      this.animName = 'Walk';
-    } else {
-      this.animName = 'Idle';
-    }
-
-    this.vy += GRAVITY * dt;
+    if (this.attack) this.animName = this.attack.anim;
     this.integrate(dt);
+  }
 
-    if (!this.attack) {
-      this.facing = foe.x >= this.x ? 1 : -1;
-    }
+  clampField() {
+    const lo = FIELD.x1 + this.r;
+    const hi = FIELD.x2 - this.r;
+    if (this.x < lo) { this.x = lo; this.vx = Math.max(0, this.vx); }
+    if (this.x > hi) { this.x = hi; this.vx = Math.min(0, this.vx); }
+    const loY = FIELD.y1 + this.r;
+    const hiY = FIELD.y2 - this.r;
+    if (this.y < loY) { this.y = loY; this.vy = Math.max(0, this.vy); }
+    if (this.y > hiY) { this.y = hiY; this.vy = Math.min(0, this.vy); }
   }
 
   integrate(dt) {
     this.x += this.vx * dt;
     this.y += this.vy * dt;
-    if (this.y >= GROUND_Y) {
-      this.y = GROUND_Y;
-      this.vy = 0;
-      this.onGround = true;
-    } else {
-      this.onGround = false;
-    }
-    if (this.x < WALL_L + this.w / 2) { this.x = WALL_L + this.w / 2; this.vx = 0; }
-    if (this.x > WALL_R - this.w / 2) { this.x = WALL_R - this.w / 2; this.vx = 0; }
+    this.clampField();
+    pushOutOfObstacles(this);
+    this.clampField();
   }
 }
 
@@ -232,12 +307,13 @@ class Battle {
     this.events = [];
     this.winner = null;
     this.evSeq = evSeqStart || 0;
+    this.time = 0;
   }
 
   damage(target, attacker, mv) {
     if (target.ko) return;
-    if (target.hasBuff('invuln')) {
-      this.events.push({ k: 'miss', x: target.x, y: target.y - target.h - 24, side: target.side, id: ++this.evSeq });
+    if (target.isInvulnerable(this)) {
+      this.events.push({ k: 'miss', x: target.x, y: target.y - target.h * 0.6 - 14, side: target.side, id: ++this.evSeq });
       return;
     }
     let mult = typeMult(mv.type, target.spec.types);
@@ -247,10 +323,13 @@ class Battle {
     target.hp = Math.max(0, target.hp - dmg);
     target.hitFlash = 0.18;
     const kb = (mv.kb || 170) * (mult >= 1.5 ? 1.4 : 1);
-    const dir = target.x >= attacker.x ? 1 : -1;
-    target.vx += dir * kb;
+    const dx = target.x - attacker.x;
+    const dy = target.y - attacker.y;
+    const d = Math.hypot(dx, dy) || 1;
+    target.vx += (dx / d) * kb;
+    target.vy += (dy / d) * kb;
     if (mult !== 0) {
-      const stunT = 0.32;
+      const stunT = 0.28;
       if (target.stun < stunT) target.stun = stunT;
       target.attack = null;
     }
@@ -271,8 +350,13 @@ class Battle {
   onKO(f) {
     if (this.winner !== null) return;
     f.ko = true;
-    f.vy = -320;
-    f.vx = (f.x < ARENA_W / 2 ? -1 : 1) * 120;
+    f.attack = null;
+    f.stun = 0;
+    const dx = f.x - ARENA_W / 2;
+    const dy = f.y - ARENA_H / 2;
+    const d = Math.hypot(dx, dy) || 1;
+    f.vx = (dx / d) * 140;
+    f.vy = (dy / d) * 140;
     this.winner = f.side === 0 ? 1 : 0;
     this.events.push({ k: 'ko', side: f.side, id: ++this.evSeq });
   }
@@ -280,28 +364,57 @@ class Battle {
   updateProjectiles(dt) {
     for (const p of this.projectiles) {
       p.x += p.vx * dt;
+      p.y += p.vy * dt;
       p.life -= dt;
       const foe = this.fighters[1 - p.owner];
       const shooter = this.fighters[p.owner];
-      if (!foe.ko && Math.abs(p.x - foe.x) < foe.w / 2 + p.r &&
-        p.y > foe.y - foe.h - p.r && p.y < foe.y + p.r) {
-        if (foe.hasBuff('invuln')) {
-          this.events.push({ k: 'miss', x: foe.x, y: foe.y - foe.h - 24, side: foe.side, id: ++this.evSeq });
+      if (!foe.ko && Math.hypot(p.x - foe.x, p.y - foe.y) < foe.r + p.r) {
+        if (foe.isInvulnerable(this)) {
+          this.events.push({ k: 'miss', x: foe.x, y: foe.y - foe.h * 0.6 - 14, side: foe.side, id: ++this.evSeq });
         } else {
           this.damage(foe, shooter, { type: p.type, dmg: p.dmg, kb: p.kb, effects: p.effects });
         }
         p.life = 0;
       }
-      if (p.x < 20 || p.x > ARENA_W - 20) p.life = 0;
+      if (p.life > 0) {
+        for (const o of OBSTACLES) {
+          if (Math.hypot(p.x - o.x, p.y - o.y) < o.r + p.r) {
+            p.life = 0;
+            break;
+          }
+        }
+      }
+      if (p.life > 0 && (p.x < FIELD.x1 - 30 || p.x > FIELD.x2 + 30 || p.y < FIELD.y1 - 30 || p.y > FIELD.y2 + 30)) p.life = 0;
     }
     this.projectiles = this.projectiles.filter(p => p.life > 0);
+  }
+
+  separate() {
+    const [a, b] = this.fighters;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const d = Math.hypot(dx, dy);
+    const min = a.r + b.r;
+    if (d < min && d > 0.001) {
+      const push = (min - d) / 2;
+      const nx = dx / d;
+      const ny = dy / d;
+      a.x -= nx * push; a.y -= ny * push;
+      b.x += nx * push; b.y += ny * push;
+      pushOutOfObstacles(a);
+      pushOutOfObstacles(b);
+      a.clampField();
+      b.clampField();
+    }
   }
 
   step(dt, inputs) {
     this.events = [];
     if (this.winner === null) {
-      this.fighters[0].update(dt, inputs[0], this.fighters[1], this);
-      this.fighters[1].update(dt, inputs[1], this.fighters[0], this);
+      this.time += dt;
+      this.fighters[0].update(dt, inputs[0] || {}, this.fighters[1], this);
+      this.fighters[1].update(dt, inputs[1] || {}, this.fighters[0], this);
+      this.separate();
       this.updateProjectiles(dt);
       if (this.fighters[0].hp <= 0 && !this.fighters[0].ko) this.onKO(this.fighters[0]);
       if (this.fighters[1].hp <= 0 && !this.fighters[1].ko) this.onKO(this.fighters[1]);
@@ -312,17 +425,18 @@ class Battle {
   snapshot() {
     const enc = (f) => [
       Math.round(f.x), Math.round(f.y), Math.round(f.vx), Math.round(f.vy),
-      f.facing, Math.round(f.hp), Math.round(f.st),
+      f.dirRow, Math.round(f.hp), Math.round(f.st),
       f.cds.map(c => Math.round(c * 100) / 100),
+      Math.round(f.dashCd * 10) / 10,
       f.animName, Math.round(f.animT * 100) / 100,
-      f.stun > 0 ? 1 : 0, f.ko ? 1 : 0,
+      f.ko ? 1 : 0,
       f.buffs.map(b => [b.k, Math.round(b.until * 10) / 10]),
       f.dots.length
     ];
     return {
       t: 's',
       f: [enc(this.fighters[0]), enc(this.fighters[1])],
-      p: this.projectiles.map(p => [Math.round(p.x), Math.round(p.y), Math.round(p.vx), p.r, p.color, p.owner]),
+      p: this.projectiles.map(p => [Math.round(p.x), Math.round(p.y), Math.round(p.vx), Math.round(p.vy), p.r, p.color, p.owner]),
       w: this.winner,
       ev: this.events,
       seq: this.evSeq
@@ -332,16 +446,17 @@ class Battle {
   applySnapshot(snap) {
     const dec = (arr, f) => {
       f.x = arr[0]; f.y = arr[1]; f.vx = arr[2]; f.vy = arr[3];
-      f.facing = arr[4]; f.hp = arr[5]; f.st = arr[6]; f.cds = arr[7];
-      f.animName = arr[8]; f.animT = arr[9];
-      f.stun = arr[10] ? 0.1 : 0;
+      f.dirRow = arr[4]; f.hp = arr[5]; f.st = arr[6]; f.cds = arr[7];
+      f.dashCd = arr[8];
+      f.animName = arr[9]; f.animT = arr[10];
       f.ko = !!arr[11];
       f.buffs = arr[12].map(b => ({ k: b[0], until: b[1], left: b[1] }));
       f.dots = new Array(arr[13]).fill({ left: 1, dps: 0, color: '#fff' });
+      if (f.ko) { f.attack = null; f.stun = 0; }
     };
     dec(snap.f[0], this.fighters[0]);
     dec(snap.f[1], this.fighters[1]);
-    this.projectiles = snap.p.map(p => ({ x: p[0], y: p[1], vx: p[2], r: p[3], color: p[4], owner: p[5], life: 1 }));
+    this.projectiles = snap.p.map(p => ({ x: p[0], y: p[1], vx: p[2], vy: p[3], r: p[4], color: p[5], owner: p[6], life: 1 }));
     this.winner = snap.w;
   }
 }

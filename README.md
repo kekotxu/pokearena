@@ -15,11 +15,11 @@ Juega en: **https://kekotxu.github.io/pokearena/** (requiere GitHub Pages activa
 
 | Acción | Tecla |
 |---|---|
-| Moverse | `A` / `D` o `←` / `→` |
-| Saltar (esquiva proyectiles) | `W` / `↑` / `Espacio` |
+| Moverse (8 direcciones) | `WASD` o flechas |
+| Esquiva (dash con invulnerabilidad) | `Espacio` |
 | Ataques 1-4 | `1` `2` `3` `4` |
 
-En móvil/tablet aparecen botones táctiles.
+En móvil/tablet aparece un joystick virtual y botón de esquiva.
 
 ### Sistema de combate
 
@@ -27,7 +27,7 @@ En móvil/tablet aparecen botones táctiles.
 - **Enfriamiento (cooldown)**: cada movimiento tiene su tiempo de recarga.
 - **Daño por tipos**: tabla de efectividad (Fuego, Agua, Planta, Eléctrico, Lucha, Fantasma, Veneno, Normal, Volador, Acero, Dragón y Siniestro) con mensajes de *¡Súper eficaz!*, *Poco eficaz* y *No afecta*.
 - **Estados y apoyos**: quemadura, veneno, aturdimiento, escudos, regeneración, invulnerabilidad, furia…
-- **Movimiento real**: arena con desplazamiento, salto, embestidas y proyectiles esquivables.
+- **Movimiento real**: arena vista desde arriba con desplazamiento libre en 8 direcciones, dash esquivable con frames de invulnerabilidad, rocas que cubren de proyectiles, embestidas y proyectiles con autoapuntado.
 
 ### Plantilla inicial (8 Pokémon)
 
