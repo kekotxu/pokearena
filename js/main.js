@@ -2,7 +2,7 @@
 
 const $ = (id) => document.getElementById(id);
 
-const GAME_VERSION = '1.3';
+const GAME_VERSION = '1.4';
 
 const App = {
   screen: 'lobby',

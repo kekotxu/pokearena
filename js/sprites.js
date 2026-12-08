@@ -21,17 +21,24 @@ function parseAnimData(xmlText) {
   const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
   const anims = {};
   for (const el of doc.querySelectorAll('Anim')) {
-    const nameEl = el.querySelector('Name');
-    if (!nameEl) continue;
-    const name = nameEl.textContent.trim();
-    const fw = parseInt(el.querySelector('FrameWidth').textContent, 10);
-    const fh = parseInt(el.querySelector('FrameHeight').textContent, 10);
-    const durations = [...el.querySelectorAll('Durations > Duration')].map(d => parseInt(d.textContent, 10));
-    const hitEl = el.querySelector('HitFrame');
-    anims[name] = {
-      fw, fh, durations,
-      hitFrame: hitEl ? parseInt(hitEl.textContent, 10) : null
-    };
+    try {
+      const nameEl = el.querySelector('Name');
+      const fwEl = el.querySelector('FrameWidth');
+      const fhEl = el.querySelector('FrameHeight');
+      if (!nameEl || !fwEl || !fhEl) continue;
+      const name = nameEl.textContent.trim();
+      const fw = parseInt(fwEl.textContent, 10);
+      const fh = parseInt(fhEl.textContent, 10);
+      if (!fw || !fh) continue;
+      const durations = [...el.querySelectorAll('Durations > Duration')]
+        .map(d => parseInt(d.textContent, 10))
+        .filter(d => !isNaN(d) && d > 0);
+      const hitEl = el.querySelector('HitFrame');
+      anims[name] = {
+        fw, fh, durations,
+        hitFrame: hitEl ? parseInt(hitEl.textContent, 10) : null
+      };
+    } catch (e) { continue; }
   }
   return anims;
 }
