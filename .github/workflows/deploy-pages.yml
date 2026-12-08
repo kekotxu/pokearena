@@ -9,7 +9,6 @@ permissions:
   contents: read
   pages: write
   id-token: write
-  administration: write
 
 concurrency:
   group: github-pages
@@ -24,13 +23,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Set default branch to main
-        run: |
-          gh api -X PATCH "repos/${GITHUB_REPOSITORY}" -f default_branch=main \
-            || echo "WARNING: could not change the default branch"
-        env:
-          GH_TOKEN: ${{ github.token }}
 
       - name: Enable Pages
         uses: actions/configure-pages@v5
