@@ -2,6 +2,8 @@
 
 const $ = (id) => document.getElementById(id);
 
+const GAME_VERSION = '1.2';
+
 const App = {
   screen: 'lobby',
   mode: null,
@@ -999,4 +1001,5 @@ function bindInputs() {
 }
 
 bindInputs();
+$('game-version').textContent = 'v' + GAME_VERSION;
 show('lobby');
