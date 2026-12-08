@@ -2,7 +2,7 @@
 
 const $ = (id) => document.getElementById(id);
 
-const GAME_VERSION = '1.2';
+const GAME_VERSION = '1.3';
 
 const App = {
   screen: 'lobby',
@@ -381,7 +381,7 @@ async function loadAndStartOnline() {
     send({ t: 'start', p: App.picks });
     enterGame();
   } catch (e) {
-    $('select-status').textContent = 'Error cargando sprites: ' + e.message;
+    $('select-status').textContent = 'Error cargando sprites [v' + GAME_VERSION + ']: ' + e.message + ' — si persiste, recarga con Ctrl+F5';
     App.ready = [false, false];
     renderSelectUI();
   } finally {
@@ -399,7 +399,7 @@ async function loadAndStartPractice() {
     makeBattle(sets);
     enterGame();
   } catch (e) {
-    $('select-status').textContent = 'Error cargando sprites: ' + e.message;
+    $('select-status').textContent = 'Error cargando sprites [v' + GAME_VERSION + ']: ' + e.message + ' — si persiste, recarga con Ctrl+F5';
   } finally {
     App.starting = false;
   }
@@ -470,7 +470,7 @@ async function guestOnStart(picks) {
     makeBattle(sets);
     enterGame();
   } catch (e) {
-    $('select-status').textContent = 'Error cargando sprites: ' + e.message;
+    $('select-status').textContent = 'Error cargando sprites [v' + GAME_VERSION + ']: ' + e.message + ' — si persiste, recarga con Ctrl+F5';
   } finally {
     App.starting = false;
   }
